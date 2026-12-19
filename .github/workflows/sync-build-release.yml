@@ -1,0 +1,71 @@
+name: Sync upstream, build, release
+on:
+  schedule: [{ cron: '0 6 * * 1' }]     # every Monday
+  workflow_dispatch:
+    inputs:
+      force: { description: 'Build even if upstream did not change', type: boolean, default: false }
+
+permissions: { contents: write, issues: write }
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs: { changed: "${{ steps.c.outputs.changed }}", sha: "${{ steps.c.outputs.sha }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: scripts/check_upstream.sh | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true' || inputs.force
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upstream + our patches
+        run: scripts/apply_patches.sh "${{ needs.check.outputs.sha }}"
+      - name: Build (NDK)
+        run: |
+          if [ ! -f android/CMakeLists.txt ]; then echo "No Android build yet (stage 2): nothing to publish."; exit 0; fi
+          cmake -S android -B out -G Ninja -DENGINE_SRC="$PWD/engine" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release
+          cmake --build out
+          mkdir -p dist && cp out/libyouriengine.so dist/
+      - name: Sign
+        if: hashFiles('dist/libyouriengine.so') != ''
+        env: { ENGINE_SIGNING_KEY: "${{ secrets.ENGINE_SIGNING_KEY }}" }
+        run: |
+          cd dist
+          echo "{\"upstream\":\"${{ needs.check.outputs.sha }}\",\"abi\":\"arm64-v8a\",\"engine_api\":1}" > manifest.json
+          ../scripts/sign.sh libyouriengine.so manifest.json
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist, if-no-files-found: ignore }
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+        continue-on-error: true
+      - name: Publish and remember the upstream commit
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          [ -f dist/libyouriengine.so ] || { echo "Nothing built, no release."; exit 0; }
+          tag="engine-$(date +%Y%m%d)-$(echo '${{ needs.check.outputs.sha }}' | cut -c1-7)"
+          gh release create "$tag" dist/* --title "$tag" --notes "Upstream commit ${{ needs.check.outputs.sha }}, built with patches/ applied. Source: $(cat UPSTREAM_URL) (GPL-3.0)."
+          echo '${{ needs.check.outputs.sha }}' > UPSTREAM_SHA
+          git config user.name engine-bot; git config user.email engine-bot@users.noreply.github.com
+          git commit -am "Upstream ${{ needs.check.outputs.sha }}" && git push
+
+  report:
+    needs: [check, build, release]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync failed (${{ needs.check.outputs.sha }})" \
+            --body "A patch no longer applies or the build failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -1,0 +1,33 @@
+From 5b3e66cc212fff145d11f930aea167bfc38f3063 Mon Sep 17 00:00:00 2001
+From: engine-bot <engine-bot@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 10:41:09 +0000
+Subject: [PATCH 2/2] Android: WallpaperApplication.h must not include the GLFW
+ driver or window output
+
+---
+ src/WallpaperEngine/Application/WallpaperApplication.h | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/WallpaperEngine/Application/WallpaperApplication.h b/src/WallpaperEngine/Application/WallpaperApplication.h
+index 0b5828a..ad517a7 100644
+--- a/src/WallpaperEngine/Application/WallpaperApplication.h
++++ b/src/WallpaperEngine/Application/WallpaperApplication.h
+@@ -10,10 +10,15 @@
+ 
+ #include "WallpaperEngine/Render/CWallpaper.h"
+ #include "WallpaperEngine/Render/Drivers/Detectors/FullScreenDetector.h"
++#ifndef __ANDROID__
+ #include "WallpaperEngine/Render/Drivers/GLFWOpenGLDriver.h"
++#endif
++#ifndef __ANDROID__
+ #include "WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.h"
++#endif
+ #include "WallpaperEngine/Render/FrameDmabufExporter.h"
+ #include "WallpaperEngine/Render/FrameMailbox.h"
++#include "WallpaperEngine/Render/Drivers/Output/Output.h"
+ #include "WallpaperEngine/Render/RenderContext.h"
+ 
+ #include "WallpaperEngine/Audio/AudioInput.h"
+-- 
+2.43.0
+

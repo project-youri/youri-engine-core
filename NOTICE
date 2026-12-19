@@ -1,0 +1,9 @@
+Copyright (c) 2026 mrYouki and Project Youri contributors (patches, android/, scripts/, tools/).
+youri-engine-core is licensed under the GNU General Public License v3.0 (see LICENSE).
+
+It is a downstream port. It does not contain upstream's source: CI fetches a pinned commit and applies our patches (patches/).
+- linux-wallpaperengine (upstream; GPL-3.0): https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde
+- QuickJS-ng (MIT): JavaScript engine behind the V8 compatibility layer. https://github.com/quickjs-ng/quickjs
+- glm (MIT) and lz4 (BSD-2-Clause / GPL-2.0 tools) are fetched at build time.
+
+Not affiliated with Wallpaper Engine or its developers. No Wallpaper Engine assets are included or distributed.
