@@ -39,6 +39,7 @@ jobs:
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--sysroot=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot --target=aarch64-linux-android26"
           cargo build --release --target aarch64-linux-android --manifest-path android/youri-jni/Cargo.toml
           mkdir -p dist
           cp android/youri-jni/target/aarch64-linux-android/release/libyouriengine.so dist/

@@ -22,3 +22,6 @@ wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulka
 [profile.release]
 strip = true
 lto = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.15", default-features = false, features = ["bindgen"] }
