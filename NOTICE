@@ -7,4 +7,3 @@ It is a downstream port. It does not contain upstream's source: CI fetches a pin
 
 Not affiliated with Wallpaper Engine or its developers. No Wallpaper Engine assets are included or distributed.
 frame-rust says it is a clean-room implementation; we have not audited that claim.
-legacy-cpp/ holds notes and patches for the earlier plan (linux-wallpaperengine, GPL-3.0).

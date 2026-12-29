@@ -9,7 +9,7 @@ The rendering core of [Youri Engine](https://github.com/project-youri/youri-engi
 **Status: early work in progress, nothing here is released yet.**
 
 ## Why frame-rust (and not the C++ engine)
-- Clean-room, permissive licence. The earlier plan (linux-wallpaperengine, GPL-3.0, C++) is kept in `legacy-cpp/`.
+- Clean-room, permissive licence.
 - Portable already: `pkg`, `scene`, `script` (QuickJS via `rquickjs`) and `render` (wgpu) contain almost no Windows code.
 - Small: it targets low RAM and GPU use, which is what a phone needs.
 - See `docs/RUST_CORE.md` for the measurements.
