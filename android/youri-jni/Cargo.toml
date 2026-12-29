@@ -1,0 +1,24 @@
+# libyouriengine.so: the JNI surface of the engine. Built against ./engine (upstream + patches), see the workflow.
+[package]
+name = "youri-jni"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "youriengine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+frame-pkg = { path = "../../engine/crates/pkg" }
+frame-render = { path = "../../engine/crates/render" }
+raw-window-handle = "0.6"
+serde_json = "1"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = true

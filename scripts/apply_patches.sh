@@ -5,9 +5,7 @@ sha=$1
 rm -rf engine
 git clone "$(cat UPSTREAM_URL)" engine
 git -C engine checkout "$sha"
-git -C engine submodule update --init --depth 1 \
-  src/External/json src/External/stb src/External/kissfft src/External/msdfgen \
-  src/External/nanosvg src/External/glslang-WallpaperEngine src/External/SPIRV-Cross-WallpaperEngine
+[ -f engine/.gitmodules ] && git -C engine submodule update --init --depth 1
 git -C engine config user.name  "engine-bot"
 git -C engine config user.email "engine-bot@users.noreply.github.com"
 shopt -s nullglob

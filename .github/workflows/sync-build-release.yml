@@ -1,71 +1,72 @@
-name: Sync upstream, build, release
+name: Build and release the engine
 on:
-  schedule: [{ cron: '0 6 * * 1' }]     # every Monday
+  push:
+    branches: [main]
+    paths: ['android/**', 'patches/**', 'UPSTREAM_SHA', 'scripts/**', '.github/workflows/**']
+  schedule: [{ cron: '0 6 * * 1' }]     # every Monday: only builds if upstream moved
   workflow_dispatch:
-    inputs:
-      force: { description: 'Build even if upstream did not change', type: boolean, default: false }
 
 permissions: { contents: write, issues: write }
 
 jobs:
-  check:
+  release:
     runs-on: ubuntu-latest
-    outputs: { changed: "${{ steps.c.outputs.changed }}", sha: "${{ steps.c.outputs.sha }}" }
     steps:
       - uses: actions/checkout@v4
-      - id: c
-        run: scripts/check_upstream.sh | tee -a "$GITHUB_OUTPUT"
 
-  build:
-    needs: check
-    if: needs.check.outputs.changed == 'true' || inputs.force
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Upstream + our patches
-        run: scripts/apply_patches.sh "${{ needs.check.outputs.sha }}"
-      - name: Build (NDK)
+      - name: Which upstream commit
+        id: up
         run: |
-          if [ ! -f android/CMakeLists.txt ]; then echo "No Android build yet (stage 2): nothing to publish."; exit 0; fi
-          cmake -S android -B out -G Ninja -DENGINE_SRC="$PWD/engine" \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release
-          cmake --build out
-          mkdir -p dist && cp out/libyouriengine.so dist/
+          scripts/check_upstream.sh > up.txt; cat up.txt
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            grep -q '^changed=true' up.txt || { echo "build=false" >> "$GITHUB_OUTPUT"; exit 0; }
+            echo "sha=$(grep '^sha=' up.txt | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$(cat UPSTREAM_SHA)" >> "$GITHUB_OUTPUT"
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          rm up.txt
+
+      - name: Upstream + our patches
+        if: steps.up.outputs.build == 'true'
+        run: scripts/apply_patches.sh "${{ steps.up.outputs.sha }}"
+
+      - name: Build libyouriengine.so (arm64)
+        if: steps.up.outputs.build == 'true'
+        run: |
+          rustup target add aarch64-linux-android
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --release --target aarch64-linux-android --manifest-path android/youri-jni/Cargo.toml
+          mkdir -p dist
+          cp android/youri-jni/target/aarch64-linux-android/release/libyouriengine.so dist/
+          echo "{\"upstream\":\"${{ steps.up.outputs.sha }}\",\"abi\":\"arm64-v8a\",\"engine_api\":3}" > dist/manifest.json
+
       - name: Sign
-        if: hashFiles('dist/libyouriengine.so') != ''
+        if: steps.up.outputs.build == 'true'
         env: { ENGINE_SIGNING_KEY: "${{ secrets.ENGINE_SIGNING_KEY }}" }
         run: |
           cd dist
-          echo "{\"upstream\":\"${{ needs.check.outputs.sha }}\",\"abi\":\"arm64-v8a\",\"engine_api\":1}" > manifest.json
-          ../scripts/sign.sh libyouriengine.so manifest.json
-      - uses: actions/upload-artifact@v4
-        with: { name: dist, path: dist, if-no-files-found: ignore }
+          if [ -n "$ENGINE_SIGNING_KEY" ]; then ../scripts/sign.sh libyouriengine.so manifest.json
+          else echo "::warning::ENGINE_SIGNING_KEY is not set: the release is unsigned and the app will refuse it."; sha256sum libyouriengine.so manifest.json > SHA256SUMS; fi
 
-  release:
-    needs: [check, build]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: dist, path: dist }
-        continue-on-error: true
-      - name: Publish and remember the upstream commit
+      - name: Publish release
+        if: steps.up.outputs.build == 'true'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          [ -f dist/libyouriengine.so ] || { echo "Nothing built, no release."; exit 0; }
-          tag="engine-$(date +%Y%m%d)-$(echo '${{ needs.check.outputs.sha }}' | cut -c1-7)"
-          gh release create "$tag" dist/* --title "$tag" --notes "Upstream commit ${{ needs.check.outputs.sha }}, built with patches/ applied. Source: $(cat UPSTREAM_URL) (GPL-3.0)."
-          echo '${{ needs.check.outputs.sha }}' > UPSTREAM_SHA
-          git config user.name engine-bot; git config user.email engine-bot@users.noreply.github.com
-          git commit -am "Upstream ${{ needs.check.outputs.sha }}" && git push
+          tag="engine-$(date +%Y%m%d)-$GITHUB_RUN_NUMBER"
+          gh release create "$tag" dist/* --latest --title "$tag" \
+            --notes "Upstream ${{ steps.up.outputs.sha }} + patches/. Early build: loads, reports its version and reads .pkg files; it does not render yet."
+          if [ "${{ steps.up.outputs.sha }}" != "$(cat UPSTREAM_SHA)" ]; then
+            echo "${{ steps.up.outputs.sha }}" > UPSTREAM_SHA
+            git config user.name engine-bot; git config user.email engine-bot@users.noreply.github.com
+            git commit -am "Upstream ${{ steps.up.outputs.sha }}" && git push
+          fi
 
-  report:
-    needs: [check, build, release]
-    if: failure()
-    runs-on: ubuntu-latest
-    steps:
-      - env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Open an issue if something broke
+        if: failure()
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync failed (${{ needs.check.outputs.sha }})" \
-            --body "A patch no longer applies or the build failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh issue create --title "Engine build failed" --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

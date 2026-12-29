@@ -1,0 +1,459 @@
+From 5a8999ccb0e999e64fcb55a7119ed2054c3fe820 Mon Sep 17 00:00:00 2001
+From: engine-bot <engine-bot@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:20:59 +0000
+Subject: [PATCH] Android/Linux port: stand-ins for Windows-only audio and
+ video textures, wgpu GLES on Android, portable pkg path check
+
+---
+ Cargo.lock                          | 105 ++++++++++++++++++++++++++++
+ crates/audio/Cargo.toml             |   1 +
+ crates/audio/src/lib.rs             |   8 +++
+ crates/audio/src/media_stub.rs      |  67 ++++++++++++++++++
+ crates/audio/src/wasapi_stub.rs     |  48 +++++++++++++
+ crates/pkg/src/pkg.rs               |   5 ++
+ crates/render/Cargo.toml            |   4 ++
+ crates/render/src/lib.rs            |   4 ++
+ crates/render/src/video_tex_stub.rs |  29 ++++++++
+ 9 files changed, 271 insertions(+)
+ create mode 100644 crates/audio/src/media_stub.rs
+ create mode 100644 crates/audio/src/wasapi_stub.rs
+ create mode 100644 crates/render/src/video_tex_stub.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index d9a9d42..e561880 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -581,6 +581,15 @@ dependencies = [
+  "syn 3.0.10",
+ ]
+ 
++[[package]]
++name = "dlib"
++version = "0.5.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
++dependencies = [
++ "libloading 0.8.9",
++]
++
+ [[package]]
+ name = "document-features"
+ version = "0.2.12"
+@@ -1027,6 +1036,17 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "gl_generator"
++version = "0.14.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1a95dfc23a2b4a9a2f5ab41d194f8bfda3cabec42af4e39f08c339eb2a0c124d"
++dependencies = [
++ "khronos_api",
++ "log",
++ "xml-rs",
++]
++
+ [[package]]
+ name = "glib"
+ version = "0.22.11"
+@@ -1070,6 +1090,27 @@ dependencies = [
+  "system-deps 9.0.1",
+ ]
+ 
++[[package]]
++name = "glow"
++version = "0.18.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "263218b0ba2b0715c3370fb04674f5f8aa331594b521c94ff0a8e4a8472d1386"
++dependencies = [
++ "js-sys",
++ "slotmap",
++ "wasm-bindgen",
++ "web-sys",
++]
++
++[[package]]
++name = "glutin_wgl_sys"
++version = "0.6.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2c4ee00b289aba7a9e5306d57c2d05499b2e5dc427f84ac708bd2c090212cf3e"
++dependencies = [
++ "gl_generator",
++]
++
+ [[package]]
+ name = "gobject-sys"
+ version = "0.22.9"
+@@ -1494,6 +1535,23 @@ dependencies = [
+  "wasm-bindgen",
+ ]
+ 
++[[package]]
++name = "khronos-egl"
++version = "6.0.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6aae1df220ece3c0ada96b8153459b67eebe9ae9212258bb0134ae60416fdf76"
++dependencies = [
++ "libc",
++ "libloading 0.8.9",
++ "pkg-config",
++]
++
++[[package]]
++name = "khronos_api"
++version = "3.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
++
+ [[package]]
+ name = "lazy_static"
+ version = "1.5.1"
+@@ -2597,6 +2655,15 @@ version = "0.4.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+ 
++[[package]]
++name = "slotmap"
++version = "1.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
++dependencies = [
++ "version_check",
++]
++
+ [[package]]
+ name = "smallvec"
+ version = "1.16.6"
+@@ -3255,6 +3322,18 @@ dependencies = [
+  "unicode-ident",
+ ]
+ 
++[[package]]
++name = "wayland-sys"
++version = "0.31.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be"
++dependencies = [
++ "dlib",
++ "log",
++ "once_cell",
++ "pkg-config",
++]
++
+ [[package]]
+ name = "web-sys"
+ version = "0.3.107"
+@@ -3415,6 +3494,7 @@ dependencies = [
+  "scopeguard",
+  "smallvec",
+  "thiserror 2.0.21",
++ "wgpu-core-deps-emscripten",
+  "wgpu-core-deps-linux-android-bsd",
+  "wgpu-core-deps-windows",
+  "wgpu-hal",
+@@ -3423,6 +3503,15 @@ dependencies = [
+  "wgpu-types",
+ ]
+ 
++[[package]]
++name = "wgpu-core-deps-emscripten"
++version = "31.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "dbc2a9ba7de68873a70ed524f73df471bd8feab47c60993cd265a397972f8dee"
++dependencies = [
++ "wgpu-hal",
++]
++
+ [[package]]
+ name = "wgpu-core-deps-linux-android-bsd"
+ version = "31.0.1"
+@@ -3455,13 +3544,19 @@ dependencies = [
+  "bytemuck",
+  "cfg-if",
+  "cfg_aliases",
++ "glow",
++ "glutin_wgl_sys",
+  "gpu-allocator",
+  "hashbrown 0.17.2",
++ "js-sys",
++ "khronos-egl",
+  "libc",
+  "libloading 0.8.9",
+  "log",
+  "naga",
+  "naga-types",
++ "ndk-sys",
++ "objc2",
+  "ordered-float",
+  "profiling",
+  "range-alloc",
+@@ -3472,11 +3567,15 @@ dependencies = [
+  "smallvec",
+  "static_assertions",
+  "thiserror 2.0.21",
++ "wasm-bindgen",
++ "wayland-sys",
++ "web-sys",
+  "wgpu-naga-bridge",
+  "wgpu-sync",
+  "wgpu-types",
+  "windows 0.62.2",
+  "windows-core 0.62.2",
++ "windows-result 0.4.1",
+ ]
+ 
+ [[package]]
+@@ -3919,6 +4018,12 @@ dependencies = [
+  "windows-version",
+ ]
+ 
++[[package]]
++name = "xml-rs"
++version = "0.8.29"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
++
+ [[package]]
+ name = "xtask"
+ version = "2.3.1"
+diff --git a/crates/audio/Cargo.toml b/crates/audio/Cargo.toml
+index 9b170ce..b979e3d 100644
+--- a/crates/audio/Cargo.toml
++++ b/crates/audio/Cargo.toml
+@@ -11,4 +11,5 @@ workspace = true
+ [dependencies]
+ rodio = { version = "0.23.0", default-features = false, features = ["playback", "mp3", "vorbis", "wav", "flac"] }
+ tracing = "0.1.44"
++[target.'cfg(windows)'.dependencies]
+ windows = { version = "0.101.0", features = ["Foundation", "Foundation_Collections", "Media_Control", "Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant"] }
+diff --git a/crates/audio/src/lib.rs b/crates/audio/src/lib.rs
+index d974a62..7ed92f3 100644
+--- a/crates/audio/src/lib.rs
++++ b/crates/audio/src/lib.rs
+@@ -2,8 +2,16 @@
+ //! Wallpaper Engine's 128-band stereo audio array format.
+ 
+ pub mod fft;
++#[cfg(windows)]
++pub mod media;
++#[cfg(not(windows))]
++#[path = "media_stub.rs"]
+ pub mod media;
+ pub mod sound;
++#[cfg(windows)]
++pub mod wasapi;
++#[cfg(not(windows))]
++#[path = "wasapi_stub.rs"]
+ pub mod wasapi;
+ 
+ pub use fft::{AudioSpectrumSnapshot, BANDS_PER_CHANNEL, FFT_SIZE, SpectrumAnalyzer};
+diff --git a/crates/audio/src/media_stub.rs b/crates/audio/src/media_stub.rs
+new file mode 100644
+index 0000000..6f95bf7
+--- /dev/null
++++ b/crates/audio/src/media_stub.rs
+@@ -0,0 +1,67 @@
++//! Stand-in for the Windows media-session monitor on other platforms: nothing is ever "playing".
++
++/// Playback state mapped to Wallpaper Engine's documented media event integers
++/// (`PLAYBACK_STOPPED = 0`, `PLAYBACK_PLAYING = 1`, `PLAYBACK_PAUSED = 2`).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
++pub enum MediaPlaybackState {
++    /// No active media session or playback stopped (`0`).
++    #[default]
++    Stopped = 0,
++    /// Media is actively playing (`1`).
++    Playing = 1,
++    /// Media is paused (`2`).
++    Paused = 2,
++}
++
++impl MediaPlaybackState {
++    /// Returns the integer state value expected by Wallpaper Engine's
++    /// `mediaPlaybackChanged(event.state)` and `wallpaperRegisterMediaStatusListener`.
++    #[must_use]
++    pub const fn as_we_u32(self) -> u32 {
++        self as u32
++    }
++}
++
++/// Snapshot of currently playing Windows media metadata and playback state.
++#[derive(Debug, Clone, PartialEq, Eq, Default)]
++pub struct MediaMetadataSnapshot {
++    /// Track title (`event.title`).
++    pub title: String,
++    /// Track artist (`event.artist`).
++    pub artist: String,
++    /// Subtitle (`event.subTitle`).
++    pub sub_title: String,
++    /// Album title (`event.albumTitle`).
++    pub album_title: String,
++    /// Album artist (`event.albumArtist`).
++    pub album_artist: String,
++    /// Current playback state (`0=Stopped`, `1=Playing`, `2=Paused`).
++    pub state: MediaPlaybackState,
++}
++
++/// No media sessions exist here; every call reports "stopped".
++#[derive(Default)]
++pub struct SmtcMediaMonitor;
++
++impl SmtcMediaMonitor {
++    /// Does nothing.
++    #[must_use]
++    pub fn start() -> Self {
++        Self
++    }
++
++    /// Never changes.
++    #[must_use]
++    pub fn snapshot_if_changed(&self, _last_rev: &mut u64) -> Option<MediaMetadataSnapshot> {
++        None
++    }
++
++    /// Always the empty snapshot.
++    #[must_use]
++    pub fn latest(&self) -> MediaMetadataSnapshot {
++        MediaMetadataSnapshot::default()
++    }
++
++    /// Does nothing.
++    pub fn stop(&mut self) {}
++}
+diff --git a/crates/audio/src/wasapi_stub.rs b/crates/audio/src/wasapi_stub.rs
+new file mode 100644
+index 0000000..5c3a3b5
+--- /dev/null
++++ b/crates/audio/src/wasapi_stub.rs
+@@ -0,0 +1,48 @@
++//! Stand-ins for the Windows loopback capture and audio-session watcher on other platforms.
++
++use crate::fft::AudioSpectrumSnapshot;
++
++/// Reports silence: system audio cannot be captured here.
++#[derive(Default)]
++pub struct WasapiLoopbackCapture;
++
++impl WasapiLoopbackCapture {
++    /// Does nothing.
++    #[must_use]
++    pub fn start() -> Self {
++        Self
++    }
++
++    /// Does nothing.
++    pub fn set_paused(&self, _paused: bool) {}
++
++    /// Always silence.
++    #[must_use]
++    pub fn snapshot(&self) -> AudioSpectrumSnapshot {
++        AudioSpectrumSnapshot::SILENT
++    }
++
++    /// Does nothing.
++    pub fn stop(&mut self) {}
++}
++
++/// Never sees another app.
++#[derive(Default)]
++pub struct OtherAudioMonitor;
++
++impl OtherAudioMonitor {
++    /// Does nothing.
++    #[must_use]
++    pub fn start() -> Self {
++        Self
++    }
++
++    /// Always `false`.
++    #[must_use]
++    pub fn is_other_app_playing(&self) -> bool {
++        false
++    }
++
++    /// Does nothing.
++    pub fn stop(&mut self) {}
++}
+diff --git a/crates/pkg/src/pkg.rs b/crates/pkg/src/pkg.rs
+index ba88f79..46a4aa7 100644
+--- a/crates/pkg/src/pkg.rs
++++ b/crates/pkg/src/pkg.rs
+@@ -215,6 +215,11 @@ fn validate_safe_relative_path(normalized: &str) -> Result<PathBuf> {
+     if normalized.is_empty() {
+         return Err(PkgError::UnsafeEntryPath(normalized.to_string()));
+     }
++    // `Component::Prefix` only exists on Windows: elsewhere "C:/x" would pass as a plain relative path.
++    // Reject drive letters and ":" in any segment on every platform.
++    if normalized.split('/').any(|seg| seg.contains(':')) {
++        return Err(PkgError::UnsafeEntryPath(normalized.to_string()));
++    }
+     let rel = Path::new(normalized);
+     let mut clean = PathBuf::new();
+     for comp in rel.components() {
+diff --git a/crates/render/Cargo.toml b/crates/render/Cargo.toml
+index cedc75d..30365d9 100644
+--- a/crates/render/Cargo.toml
++++ b/crates/render/Cargo.toml
+@@ -23,4 +23,8 @@ serde = { version = "1.0.230", features = ["derive"] }
+ serde_json = "1.0.157"
+ tracing = "0.1.44"
+ wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12", "vulkan", "wgsl"] }
++
++[target.'cfg(target_os = "android")'.dependencies]
++wgpu = { version = "31.0.1", default-features = false, features = ["gles"] }  # fallback for phones without good Vulkan
++[target.'cfg(windows)'.dependencies]
+ windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell"] }
+diff --git a/crates/render/src/lib.rs b/crates/render/src/lib.rs
+index 8dfd6b6..f72690d 100644
+--- a/crates/render/src/lib.rs
++++ b/crates/render/src/lib.rs
+@@ -13,6 +13,10 @@ pub mod scene_renderer;
+ pub mod text;
+ pub mod texture;
+ pub mod timeline;
++#[cfg(windows)]
++pub mod video_tex;
++#[cfg(not(windows))]
++#[path = "video_tex_stub.rs"]
+ pub mod video_tex;
+ pub mod we_shader;
+ 
+diff --git a/crates/render/src/video_tex_stub.rs b/crates/render/src/video_tex_stub.rs
+new file mode 100644
+index 0000000..25ce9bd
+--- /dev/null
++++ b/crates/render/src/video_tex_stub.rs
+@@ -0,0 +1,29 @@
++//! `.tex` files that hold an MP4 need the Windows media decoder. Elsewhere such layers are skipped.
++
++/// Never constructed here: [`VideoTexturePlayer::from_mp4_bytes`] always fails.
++pub struct VideoTexturePlayer;
++
++impl VideoTexturePlayer {
++    /// Unsupported on this platform.
++    ///
++    /// # Errors
++    /// Always returns an error.
++    pub fn from_mp4_bytes(_mp4_bytes: &[u8]) -> Result<(Self, Vec<u8>), String> {
++        Err("video textures are not supported on this platform yet".to_string())
++    }
++
++    /// Width of the decoded frame.
++    #[must_use]
++    pub fn width(&self) -> u32 {
++        0
++    }
++
++    /// Height of the decoded frame.
++    #[must_use]
++    pub fn height(&self) -> u32 {
++        0
++    }
++
++    /// Does nothing.
++    pub fn advance_and_upload(&self, _queue: &wgpu::Queue, _texture: &wgpu::Texture, _time_sec: f32) {}
++}
+-- 
+2.43.0
+
